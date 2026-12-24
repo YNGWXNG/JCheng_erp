@@ -6279,14 +6279,14 @@ def main(page: ft.Page):
 
                 # 可编辑字段（含原有的数量、门店折扣、商品备注）
                 qty_input = ft.TextField(
-                    label="数量", value="1", width=75,  # 数量默认为 1
+                    label="数量", value="1", width=90,  # 数量默认为 1
                     text_align=ft.TextAlign.CENTER,
                 )
-                price_input = ft.TextField(label="价格", value=ctx["price"].value, width=150)
-                old_discount_input = ft.TextField(label="旧机补贴", value=ctx["old_discount"].value, width=150)
-                union_subsidy_input = ft.TextField(label="工会(%)", value=ctx["union_subsidy"].value, width=120)
-                store_discount_input = ft.TextField(label="门店折扣", value=ctx["store_discount"].value, width=150)
-                gov_subsidy_input = ft.TextField(label="国补(%)", value=ctx["gov_subsidy"].value, width=120)
+                price_input = ft.TextField(label="价格", value=ctx["price"].value, width=140)
+                old_discount_input = ft.TextField(label="旧机补贴", value=ctx["old_discount"].value, width=140)
+                union_subsidy_input = ft.TextField(label="工会(%)", value=ctx["union_subsidy"].value, width=90)
+                store_discount_input = ft.TextField(label="门店折扣", value=ctx["store_discount"].value, width=140)
+                gov_subsidy_input = ft.TextField(label="国补(%)", value=ctx["gov_subsidy"].value, width=90)
                 sale_remark_input = ft.TextField(
                     label="商品备注", value=ctx["sale_remark"].value or "",
                     multiline=True, min_lines=2, max_lines=4, width=400,
@@ -6558,15 +6558,15 @@ def main(page: ft.Page):
                     if 0 < gov_subsidy_val <= 1:
                         gov_subsidy_val *= 100
 
-                    qty_input = ft.TextField(label="数量", value=str(qty_val), width=75,
+                    qty_input = ft.TextField(label="数量", value=str(qty_val), width=80,
                                              text_align=ft.TextAlign.CENTER)
-                    price_input = ft.TextField(label="价格", value=f"{price_val:.2f}", width=90)
-                    old_discount_input = ft.TextField(label="旧机补贴", value=f"{old_discount_val:.2f}", width=90)
-                    union_subsidy_input = ft.TextField(label="工会(%)", value=f"{union_subsidy_val:.2f}", width=75)
-                    store_discount_input = ft.TextField(label="门店折扣", value=f"{store_discount_val:.2f}", width=90)
-                    gov_subsidy_input = ft.TextField(label="国补(%)", value=f"{gov_subsidy_val:.2f}", width=75)
+                    price_input = ft.TextField(label="价格", value=f"{price_val:.2f}", width=130)
+                    old_discount_input = ft.TextField(label="旧机补贴", value=f"{old_discount_val:.2f}", width=130)
+                    union_subsidy_input = ft.TextField(label="工会(%)", value=f"{union_subsidy_val:.2f}", width=80)
+                    store_discount_input = ft.TextField(label="门店折扣", value=f"{store_discount_val:.2f}", width=130)
+                    gov_subsidy_input = ft.TextField(label="国补(%)", value=f"{gov_subsidy_val:.2f}", width=80)
                     sale_remark_input = ft.TextField(label="商品备注", value=sale_remark_val, multiline=True,
-                                                     min_lines=2, max_lines=4, width=185)
+                                                     min_lines=2, max_lines=4, width=240)
 
                     model_text = ft.Text(f"型号: {model}", weight=ft.FontWeight.BOLD)
 
@@ -6607,7 +6607,7 @@ def main(page: ft.Page):
                         on_click=lambda e, c=item_ctx: page.run_task(delete_item, c),
                     )
 
-                    # 型号下方放两个按钮
+                    # 型号下方放两个按钮，分别靠左右两端
                     item_card = ft.Card(
                         content=ft.Container(
                             content=ft.Column(
@@ -6615,11 +6615,20 @@ def main(page: ft.Page):
                                     ft.Column(
                                         [
                                             model_text,
-                                            ft.Row([edit_model_btn, delete_btn], spacing=8, tight=True),
-                                            ft.Text(f"外部单号: {out_no or '无'}", size=12, color=ft.Colors.GREY),
+                                            ft.Row(
+                                                [edit_model_btn, delete_btn],
+                                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                                spacing=8,
+                                            ),
+                                            ft.Text(
+                                                f"外部单号: {out_no or '无'}",
+                                                size=12,
+                                                color=ft.Colors.GREY,
+                                            ),
                                         ],
                                         spacing=4,
                                         alignment=ft.MainAxisAlignment.START,
+                                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                                     ),
                                     ft.Row([qty_input, price_input], spacing=10),
                                     ft.Row([old_discount_input, union_subsidy_input], spacing=10),
@@ -12305,7 +12314,7 @@ def main(page: ft.Page):
                 name_input = ft.Dropdown(
                     label="方式",
                     value=name if name in PAYMENT_METHODS else None,
-                    width=90,
+                    width=110,
                     text_size=12,
                     options=[ft.dropdown.Option(m) for m in PAYMENT_METHODS],
                 )
