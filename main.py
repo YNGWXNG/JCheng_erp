@@ -23,6 +23,8 @@ import concurrent.futures
 import time
 import re
 import flet_geolocator as ftg
+import urllib.parse
+from flet_webview import WebView
 import barcode
 from barcode.writer import ImageWriter
 
@@ -3729,8 +3731,8 @@ def main(page: ft.Page):
             finally:
                 conn.close()
         if not county_list:
-            county_list = ["碧江区", "万山区", "松桃苗族自治县", "玉屏县", "江口县", "石阡县", "思南县", "德江县",
-                           "沿河县", "印江县", "其他"]
+            county_list = ["碧江区", "万山区", "松桃苗族自治县", "玉屏侗族自治县", "江口县", "石阡县", "思南县", "德江县",
+                           "沿河土家族自治县", "印江土家族苗族自治县", "其他"]
         current_county = county_list[2] if len(county_list) > 2 else county_list[0] if county_list else ""
 
         w1 = get_field_width(page, 2, 60)
@@ -3966,7 +3968,7 @@ def main(page: ft.Page):
 
         send_date = ft.TextField(label="拟送货日期", hint_text="YYYY-MM-DD", value=date.today().isoformat(), width=w1)
         order_remark = ft.TextField(label="订单备注", width=w1)
-        out_order_no = ft.TextField(label="外部订单号", value="01", width=w3)
+        out_order_no = ft.TextField(label="外部订单号",value="01",width=w3,disabled=True)
         qty = ft.TextField(label="数量", value="1", width=w3)
         price = ft.TextField(label="单价", width=w3)
         old_discount = ft.TextField(label="旧机折扣(元)", value="0", width=w3)
@@ -4014,13 +4016,18 @@ def main(page: ft.Page):
                     ft.Row(
                         [
                             ft.Text(
-                                f"[{it['out_order_no']}] {it['model']} x{it['qty']}  ¥{it['total']:.2f}  {'[安装]' if it['need_install'] else ''}"
+                                f"[{it['out_order_no']}] {it['model']} x{it['qty']} ¥{it['total']:.2f}  💴成交价¥{it['t_price']:.2f}💴  {'[安装]' if it['need_install'] else ''} "
                             ),
-                            ft.IconButton(ft.Icons.DELETE, on_click=lambda e, i=idx: remove_item(i))
+                            ft.IconButton(
+                                ft.Icons.DELETE,
+                                on_click=lambda e, i=idx: remove_item(i)
+                            )
                         ],
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN
+                        scroll=ft.ScrollMode.AUTO,
+                        alignment=ft.MainAxisAlignment.START
                     )
                 )
+
             total_label.value = f"合计: {total:.2f} 元"
             page.update()
 
@@ -4164,9 +4171,11 @@ def main(page: ft.Page):
         def num2rmb(num):
             if not num:
                 return "人民币零元整"
+
             cap = ["零", "壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖"]
             unit = ["", "拾", "佰", "仟"]
             big_unit = ["", "万", "亿"]
+
             num = round(num, 2)
             integer_part = int(num)
             decimal_part = int(round((num - integer_part) * 100))
@@ -4180,10 +4189,12 @@ def main(page: ft.Page):
                 while n > 0:
                     groups.append(n % 10000)
                     n = n // 10000
+
                 for i, group in enumerate(groups):
                     group_str = ""
                     g = group
                     zero_flag = False
+
                     for j in range(4):
                         digit = g % 10
                         if digit == 0:
@@ -4194,19 +4205,35 @@ def main(page: ft.Page):
                             group_str = cap[digit] + unit[j] + group_str
                             zero_flag = True
                         g = g // 10
+
+                    # 关键修复1：去掉组内最高位产生的前导“零”
+                    group_str = group_str.lstrip("零")
+
                     if group == 0:
                         if i < len(groups) - 1 and int_str and not int_str.startswith("零"):
                             int_str = "零" + int_str
                     else:
+                        # 关键修复2：低位组不足4位时，组间补零
+                        if (
+                                i > 0
+                                and int_str
+                                and 0 < groups[i - 1] < 1000
+                                and not int_str.startswith("零")
+                        ):
+                            int_str = "零" + int_str
+
                         int_str = group_str + big_unit[i] + int_str
+
                     while "零零" in int_str:
                         int_str = int_str.replace("零零", "零")
+
                     if int_str.endswith("零"):
                         int_str = int_str[:-1]
 
             jiao = decimal_part // 10
             fen = decimal_part % 10
             dec_str = ""
+
             if jiao == 0 and fen == 0:
                 dec_str = "整"
             else:
@@ -4214,6 +4241,7 @@ def main(page: ft.Page):
                     dec_str += cap[jiao] + "角"
                 elif integer_part > 0:
                     dec_str += "零"
+
                 if fen > 0:
                     dec_str += cap[fen] + "分"
 
@@ -4489,7 +4517,7 @@ def main(page: ft.Page):
                     Paragraph(safe_para("金额合计（大写）："), label_style), "", "",
                     Paragraph(safe_para(page_total_amt_upper), content_style), "", "", "",
                     Paragraph(safe_para("（小写）"), label_style), "",
-                    Paragraph(safe_para(f"rmb {page_total_amt:.2f}元"), content_style), "", "", "", ""
+                    Paragraph(safe_para(f"RMB {page_total_amt:.2f}元"), content_style), "", "", "", ""
                 ]
                 table_data.append(total_row)
 
@@ -4711,7 +4739,7 @@ def main(page: ft.Page):
                 return
 
             total_order_amt = round(sum(it["total"] for it in items), 2)
-            pay_methods = ["云闪付", "微   信", "支付宝", "刷   卡", "现   金", "未   付"]
+            pay_methods = ["云闪付","支付宝","微信","刷卡","现金","未付"]
             pay_checkboxes = {}
             pay_amount_inputs = {}
 
@@ -5045,9 +5073,11 @@ def main(page: ft.Page):
         def num2rmb(num):
             if not num:
                 return "人民币零元整"
+
             cap = ["零", "壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖"]
             unit = ["", "拾", "佰", "仟"]
             big_unit = ["", "万", "亿"]
+
             num = round(num, 2)
             integer_part = int(num)
             decimal_part = int(round((num - integer_part) * 100))
@@ -5061,10 +5091,12 @@ def main(page: ft.Page):
                 while n > 0:
                     groups.append(n % 10000)
                     n = n // 10000
+
                 for i, group in enumerate(groups):
                     group_str = ""
                     g = group
                     zero_flag = False
+
                     for j in range(4):
                         digit = g % 10
                         if digit == 0:
@@ -5075,19 +5107,35 @@ def main(page: ft.Page):
                             group_str = cap[digit] + unit[j] + group_str
                             zero_flag = True
                         g = g // 10
+
+                    # 关键修复1：去掉组内最高位产生的前导“零”
+                    group_str = group_str.lstrip("零")
+
                     if group == 0:
                         if i < len(groups) - 1 and int_str and not int_str.startswith("零"):
                             int_str = "零" + int_str
                     else:
+                        # 关键修复2：低位组不足4位时，组间补零
+                        if (
+                                i > 0
+                                and int_str
+                                and 0 < groups[i - 1] < 1000
+                                and not int_str.startswith("零")
+                        ):
+                            int_str = "零" + int_str
+
                         int_str = group_str + big_unit[i] + int_str
+
                     while "零零" in int_str:
                         int_str = int_str.replace("零零", "零")
+
                     if int_str.endswith("零"):
                         int_str = int_str[:-1]
 
             jiao = decimal_part // 10
             fen = decimal_part % 10
             dec_str = ""
+
             if jiao == 0 and fen == 0:
                 dec_str = "整"
             else:
@@ -5095,6 +5143,7 @@ def main(page: ft.Page):
                     dec_str += cap[jiao] + "角"
                 elif integer_part > 0:
                     dec_str += "零"
+
                 if fen > 0:
                     dec_str += cap[fen] + "分"
 
@@ -5331,7 +5380,7 @@ def main(page: ft.Page):
                     Paragraph(safe_para("金额合计（大写）："), label_style), "", "",
                     Paragraph(safe_para(page_total_amt_upper), content_style), "", "", "",
                     Paragraph(safe_para("（小写）"), label_style), "",
-                    Paragraph(safe_para(f"rmb {page_total_amt:.2f}元"), content_style), "", "", "", ""
+                    Paragraph(safe_para(f"RMB {page_total_amt:.2f}元"), content_style), "", "", "", ""
                 ]
                 table_data.append(total_row)
 
@@ -6202,6 +6251,267 @@ def main(page: ft.Page):
 
             items_data = []
 
+            # ==================== 修改型号对话框 ====================
+            def open_edit_model_dialog(ctx):
+                """打开修改型号对话框：输入型号搜索基础信息，用户可调整价格等数值"""
+                model_input = ft.TextField(
+                    label="搜索型号（至少2字符）",
+                    value=ctx.get("model", ""),
+                    width=400,
+                )
+                model_suggestions = ft.Column(spacing=5)
+                model_suggestions_wrapper = ft.Container(
+                    content=model_suggestions,
+                    height=200,
+                    visible=False,
+                    border=ft.Border.all(1, ft.Colors.GREY_300),
+                    border_radius=5,
+                )
+                info_text = ft.Text("", size=12, color=ft.Colors.GREY)
+
+                # 暂存基础信息（spec/factory/category/piece）
+                selected_base = {
+                    "spec": ctx.get("base_info", {}).get("spec", ""),
+                    "factory": ctx.get("base_info", {}).get("factory", ""),
+                    "category": ctx.get("base_info", {}).get("category", ""),
+                    "piece": ctx.get("base_info", {}).get("piece", ""),
+                }
+
+                # 可编辑字段（含原有的数量、门店折扣、商品备注）
+                qty_input = ft.TextField(
+                    label="数量", value="1", width=75,  # 数量默认为 1
+                    text_align=ft.TextAlign.CENTER,
+                )
+                price_input = ft.TextField(label="价格", value=ctx["price"].value, width=150)
+                old_discount_input = ft.TextField(label="旧机补贴", value=ctx["old_discount"].value, width=150)
+                union_subsidy_input = ft.TextField(label="工会(%)", value=ctx["union_subsidy"].value, width=120)
+                store_discount_input = ft.TextField(label="门店折扣", value=ctx["store_discount"].value, width=150)
+                gov_subsidy_input = ft.TextField(label="国补(%)", value=ctx["gov_subsidy"].value, width=120)
+                sale_remark_input = ft.TextField(
+                    label="商品备注", value=ctx["sale_remark"].value or "",
+                    multiline=True, min_lines=2, max_lines=4, width=400,
+                )
+
+                def select_product(r):
+                    model, spec, factory, category, piece, price, union_subsidy, gov_subsidy, old_discount = r
+                    model_input.value = model
+                    selected_base["spec"] = spec or ""
+                    selected_base["factory"] = factory or ""
+                    selected_base["category"] = category or ""
+                    selected_base["piece"] = piece or ""
+
+                    try:
+                        price_input.value = f"{float(price or 0):.2f}"
+                    except (TypeError, ValueError):
+                        price_input.value = "0.00"
+                    try:
+                        old_discount_input.value = f"{float(old_discount or 0):.2f}"
+                    except (TypeError, ValueError):
+                        old_discount_input.value = "0.00"
+
+                    try:
+                        us = float(union_subsidy or 0)
+                    except (TypeError, ValueError):
+                        us = 0.0
+                    if 0 < us <= 1:
+                        us *= 100
+                    union_subsidy_input.value = f"{us:.2f}"
+
+                    try:
+                        gs = float(gov_subsidy or 0)
+                    except (TypeError, ValueError):
+                        gs = 0.0
+                    if 0 < gs <= 1:
+                        gs *= 100
+                    gov_subsidy_input.value = f"{gs:.2f}"
+
+                    info_text.value = (
+                        f"规格: {selected_base['spec']} | 厂家: {selected_base['factory']} | "
+                        f"分类: {selected_base['category']} | 件数: {selected_base['piece']}"
+                    )
+
+                    model_suggestions.controls.clear()
+                    model_suggestions_wrapper.visible = False
+                    page.update()
+
+                def load_model_suggestions(val):
+                    if len(val) < 2:
+                        model_suggestions.controls.clear()
+                        model_suggestions_wrapper.visible = False
+                        page.update()
+                        return
+
+                    conn = get_db_conn()
+                    if not conn:
+                        return
+                    cur = conn.cursor()
+                    cur.execute(
+                        "SELECT model,spec,factory,category,piece,price,union_subsidy,gov_subsidy,old_discount "
+                        "FROM base_product WHERE model LIKE %s LIMIT 8",
+                        (f"%{val}%",),
+                    )
+                    rows = cur.fetchall()
+                    conn.close()
+
+                    model_suggestions.controls.clear()
+                    if not rows:
+                        model_suggestions_wrapper.visible = False
+                        page.update()
+                        return
+
+                    for r in rows:
+                        model_suggestions.controls.append(
+                            ft.Card(
+                                content=ft.Container(
+                                    content=ft.Text(f"{r[0]} (¥{r[5]})"),
+                                    padding=10,
+                                    on_click=lambda e, rr=r: select_product(rr),
+                                )
+                            )
+                        )
+                    model_suggestions_wrapper.visible = True
+                    page.update()
+
+                model_input.on_change = lambda e: load_model_suggestions(e.control.value)
+
+                def confirm(e):
+                    new_model = (model_input.value or "").strip()
+                    if not new_model:
+                        page.show_dialog(ft.AlertDialog(
+                            modal=True,
+                            title=ft.Text("提示"),
+                            content=ft.Text("请输入有效型号"),
+                            actions=[ft.TextButton("确定", on_click=lambda e2: page.pop_dialog())],
+                        ))
+                        page.update()
+                        return
+
+                    # 若用户直接输入型号、未点击建议卡片，补充查询 spec/factory/category/piece
+                    if not selected_base.get("spec") or not selected_base.get("factory") \
+                            or not selected_base.get("category") or not selected_base.get("piece"):
+                        conn = get_db_conn()
+                        if conn:
+                            try:
+                                cur = conn.cursor()
+                                cur.execute(
+                                    "SELECT spec, factory, category, piece FROM base_product WHERE model=%s LIMIT 1",
+                                    (new_model,),
+                                )
+                                r = cur.fetchone()
+                                if r:
+                                    selected_base["spec"] = selected_base.get("spec") or (r[0] or "")
+                                    selected_base["factory"] = selected_base.get("factory") or (r[1] or "")
+                                    selected_base["category"] = selected_base.get("category") or (r[2] or "")
+                                    selected_base["piece"] = selected_base.get("piece") or (r[3] or "")
+                            finally:
+                                conn.close()
+
+                    # 更新卡片显示与字段值（含数量、门店折扣、商品备注）
+                    ctx["model"] = new_model
+                    ctx["model_text"].value = f"型号: {new_model}"
+                    ctx["qty"].value = qty_input.value
+                    ctx["price"].value = price_input.value
+                    ctx["old_discount"].value = old_discount_input.value
+                    ctx["union_subsidy"].value = union_subsidy_input.value
+                    ctx["store_discount"].value = store_discount_input.value
+                    ctx["gov_subsidy"].value = gov_subsidy_input.value
+                    ctx["sale_remark"].value = sale_remark_input.value or ""
+                    ctx["base_info"] = dict(selected_base)
+                    ctx["model_changed"] = True
+
+                    page.pop_dialog()
+                    page.update()
+
+                edit_dlg = ft.AlertDialog(
+                    modal=True,
+                    title=ft.Text("修改型号"),
+                    content=ft.Container(
+                        content=ft.Column(
+                            [
+                                ft.Text(f"外部单号: {ctx['out_no'] or '无'}", size=12, color=ft.Colors.GREY),
+                                model_input,
+                                model_suggestions_wrapper,
+                                info_text,
+                                ft.Row([qty_input, price_input], spacing=10),
+                                ft.Row([old_discount_input, union_subsidy_input], spacing=10),
+                                ft.Row([store_discount_input, gov_subsidy_input], spacing=10),
+                                sale_remark_input,
+                            ],
+                            spacing=10,
+                            scroll=ft.ScrollMode.AUTO,
+                        ),
+                        width=500,
+                        height=520,
+                    ),
+                    actions=[
+                        ft.TextButton("取消", on_click=lambda e: page.pop_dialog()),
+                        ft.Button("确认修改", on_click=confirm),
+                    ],
+                )
+                page.show_dialog(edit_dlg)
+                page.update()
+
+            # ==================== 删除商品 ====================
+            async def delete_item(ctx):
+                """根据外部单号删除 sale_items 与 transport 表全部对应数据，删除后重新加载界面"""
+                out_no = ctx.get("out_no")
+
+                async def do_delete():
+                    conn = get_db_conn()
+                    if not conn:
+                        await show_alert_async(page, "错误", "数据库连接失败")
+                        return
+                    cur = conn.cursor()
+                    try:
+                        if out_no:
+                            cur.execute(
+                                "DELETE FROM sale_items WHERE order_no=%s AND out_order_no=%s",
+                                (order_no, out_no),
+                            )
+                            cur.execute(
+                                "DELETE FROM transport WHERE order_no=%s AND out_order_no=%s",
+                                (order_no, out_no),
+                            )
+                        else:
+                            cur.execute("DELETE FROM sale_items WHERE id=%s", (ctx["id"],))
+                        conn.commit()
+                    except Exception as ex:
+                        conn.rollback()
+                        await show_alert_async(page, "删除失败", f"删除异常：{ex}")
+                        conn.close()
+                        return
+                    finally:
+                        conn.close()
+
+                    load_items_for_edit()
+                    await show_alert_async(page, "操作成功", "商品数据已删除")
+
+                def confirm_click(e):
+                    page.pop_dialog()
+                    page.run_task(do_delete)
+
+                confirm_dlg = ft.AlertDialog(
+                    modal=True,
+                    title=ft.Text("确认删除"),
+                    content=ft.Text(
+                        f"确认根据外部单号「{out_no}」删除型号「{ctx.get('model', '')}」的全部数据？"
+                        if out_no else
+                        f"确认删除型号「{ctx.get('model', '')}」？"
+                    ),
+                    actions=[
+                        ft.TextButton("取消", on_click=lambda e: page.pop_dialog()),
+                        ft.Button(
+                            "删除",
+                            bgcolor=ft.Colors.RED,
+                            color=ft.Colors.WHITE,
+                            on_click=confirm_click,
+                        ),
+                    ],
+                )
+                page.show_dialog(confirm_dlg)
+                page.update()
+
+            # ==================== 加载商品明细 ====================
             def load_items_for_edit():
                 items_container.controls.clear()
                 items_data.clear()
@@ -6213,8 +6523,10 @@ def main(page: ft.Page):
                     return
 
                 cur = conn.cursor()
+                # SELECT 增加 spec, factory, category, piece，保证初始值可加载
                 cur.execute("""
-                    SELECT id, out_order_no, model, qty, price, old_discount, union_subsidy,
+                    SELECT id, out_order_no, model, spec, factory, category, piece,
+                           qty, price, old_discount, union_subsidy,
                            store_discount, gov_subsidy, sale_remark
                     FROM sale_items
                     WHERE order_no = %s
@@ -6229,7 +6541,9 @@ def main(page: ft.Page):
                     return
 
                 for row_item in rows:
-                    item_id, out_no, model, qty, price, old_discount, union_subsidy, store_discount, gov_subsidy, sale_remark = row_item
+                    (item_id, out_no, model, spec, factory, category, piece,
+                     qty, price, old_discount, union_subsidy,
+                     store_discount, gov_subsidy, sale_remark) = row_item
 
                     qty_val = qty if qty is not None else 1
                     price_val = float(price) if price else 0.0
@@ -6254,16 +6568,58 @@ def main(page: ft.Page):
                     sale_remark_input = ft.TextField(label="商品备注", value=sale_remark_val, multiline=True,
                                                      min_lines=2, max_lines=4, width=185)
 
+                    model_text = ft.Text(f"型号: {model}", weight=ft.FontWeight.BOLD)
+
+                    item_ctx = {
+                        "id": item_id,
+                        "out_no": out_no,
+                        "model": model,
+                        "orig_model": model,
+                        "model_text": model_text,
+                        "qty": qty_input,
+                        "price": price_input,
+                        "old_discount": old_discount_input,
+                        "union_subsidy": union_subsidy_input,
+                        "store_discount": store_discount_input,
+                        "gov_subsidy": gov_subsidy_input,
+                        "sale_remark": sale_remark_input,
+                        # 初始值：从 sale_items 读出的基础信息，避免后续改型号时丢失
+                        "base_info": {
+                            "spec": spec or "",
+                            "factory": factory or "",
+                            "category": category or "",
+                            "piece": piece or "",
+                        },
+                        "model_changed": False,
+                    }
+
+                    edit_model_btn = ft.IconButton(
+                        icon=ft.Icons.EDIT_SQUARE,
+                        tooltip="修改型号",
+                        icon_size=18,
+                        on_click=lambda e, c=item_ctx: open_edit_model_dialog(c),
+                    )
+                    delete_btn = ft.IconButton(
+                        icon=ft.Icons.DELETE,
+                        tooltip="删除商品",
+                        icon_size=18,
+                        icon_color=ft.Colors.RED,
+                        on_click=lambda e, c=item_ctx: page.run_task(delete_item, c),
+                    )
+
+                    # 型号下方放两个按钮
                     item_card = ft.Card(
                         content=ft.Container(
                             content=ft.Column(
                                 [
                                     ft.Column(
                                         [
-                                            ft.Text(f"型号: {model}", weight=ft.FontWeight.BOLD),
+                                            model_text,
+                                            ft.Row([edit_model_btn, delete_btn], spacing=8, tight=True),
                                             ft.Text(f"外部单号: {out_no or '无'}", size=12, color=ft.Colors.GREY),
                                         ],
-                                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                        spacing=4,
+                                        alignment=ft.MainAxisAlignment.START,
                                     ),
                                     ft.Row([qty_input, price_input], spacing=10),
                                     ft.Row([old_discount_input, union_subsidy_input], spacing=10),
@@ -6277,20 +6633,11 @@ def main(page: ft.Page):
                         elevation=1,
                     )
                     items_container.controls.append(item_card)
-
-                    items_data.append({
-                        "id": item_id,
-                        "qty": qty_input,
-                        "price": price_input,
-                        "old_discount": old_discount_input,
-                        "union_subsidy": union_subsidy_input,
-                        "store_discount": store_discount_input,
-                        "gov_subsidy": gov_subsidy_input,
-                        "sale_remark": sale_remark_input,
-                    })
+                    items_data.append(item_ctx)
 
                 page.update()
 
+            # ==================== 保存修改 ====================
             async def save_changes(dlg, items_data):
                 conn = get_db_conn()
                 if not conn:
@@ -6301,6 +6648,10 @@ def main(page: ft.Page):
                 try:
                     for item in items_data:
                         item_id = item["id"]
+                        out_no = item["out_no"]
+                        model = item["model"]
+                        orig_model = item.get("orig_model", model)
+
                         try:
                             qty = int(item["qty"].value or 0)
                             price = float(item["price"].value or 0)
@@ -6342,19 +6693,59 @@ def main(page: ft.Page):
                         total = final_unit * qty
                         t_price = after_store
 
-                        cur.execute("""
-                            UPDATE sale_items
-                            SET qty=%s, price=%s, old_discount=%s, union_subsidy=%s,
-                                store_discount=%s, gov_subsidy=%s, sale_remark=%s,
-                                total=%s, t_price=%s
-                            WHERE id=%s
-                        """, (qty, price, old_discount, union_decimal, store_discount,
-                              gov_decimal, sale_remark, total, t_price, item_id))
+                        # 取出基础信息（spec/factory/category/piece）
+                        base_info = item.get("base_info") or {}
+                        spec = base_info.get("spec", "") or ""
+                        factory = base_info.get("factory", "") or ""
+                        category = base_info.get("category", "") or ""
+                        piece = base_info.get("piece", "") or ""
+
+                        # ---- 更新 sale_items ----
+                        if orig_model != model:
+                            # 型号变化：同步更新 model/spec/factory/category/piece
+                            cur.execute("""
+                                UPDATE sale_items
+                                SET model=%s, spec=%s, factory=%s, category=%s, piece=%s,
+                                    qty=%s, price=%s, old_discount=%s, union_subsidy=%s,
+                                    store_discount=%s, gov_subsidy=%s, sale_remark=%s,
+                                    total=%s, t_price=%s
+                                WHERE id=%s AND out_order_no=%s
+                            """, (model, spec, factory, category, piece,
+                                  qty, price, old_discount, union_decimal, store_discount,
+                                  gov_decimal, sale_remark, total, t_price, item_id, out_no))
+                        else:
+                            # 型号未变：只更新数值字段，其他基础信息保留原值
+                            cur.execute("""
+                                UPDATE sale_items
+                                SET qty=%s, price=%s, old_discount=%s, union_subsidy=%s,
+                                    store_discount=%s, gov_subsidy=%s, sale_remark=%s,
+                                    total=%s, t_price=%s
+                                WHERE id=%s AND out_order_no=%s
+                            """, (qty, price, old_discount, union_decimal, store_discount,
+                                  gov_decimal, sale_remark, total, t_price, item_id, out_no))
+
+                        # ---- 更新 transport ----
+                        if orig_model != model:
+                            # 型号变化：同步更新 model/spec/factory/category/piece + t_qty
+                            cur.execute("""
+                                UPDATE transport
+                                SET model=%s, spec=%s, factory=%s, category=%s, t_qty=%s
+                                WHERE order_no=%s AND out_order_no=%s AND model=%s
+                            """, (model, spec, factory, category, qty, order_no, out_no, orig_model))
+                        else:
+                            cur.execute("""
+                                UPDATE transport
+                                SET t_qty=%s
+                                WHERE order_no=%s AND out_order_no=%s AND model=%s
+                            """, (qty, order_no, out_no, model))
+
+                        # 保存后同步 orig_model，支持二次修改
+                        item["orig_model"] = model
 
                     conn.commit()
 
                     page.pop_dialog()
-                    await show_alert_async(page, "操作成功", "订单商品修改已保存")
+                    await show_alert_async(page, "操作成功", "订单商品、运输底表修改已保存")
                     load_orders(is_default=False)
                 except Exception as ex:
                     conn.rollback()
@@ -9222,16 +9613,39 @@ def main(page: ft.Page):
                     """)
                     sale_dict = {r[0]: int(r[1] or 0) for r in cur.fetchall()}
 
-                    # 4.3 逐条重算并写回 stock_now
+                    # 新增：待出库汇总（和界面计算逻辑完全一致）
+                    cur.execute("""
+                        SELECT model, IFNULL(SUM(t_qty), 0)
+                        FROM transport
+                        WHERE status IN ('待派单', '待出库')
+                        GROUP BY model
+                    """)
+                    wait_out_dict = {row[0]: int(row[1] or 0) for row in cur.fetchall()}
+
+                    # 新增：上样样机汇总（和界面计算逻辑完全一致）
+                    cur.execute("""
+                        SELECT model, COUNT(*)
+                        FROM booth
+                        WHERE is_real = 1 AND status = '上样中'
+                        GROUP BY model
+                    """)
+                    booth_dict = {row[0]: int(row[1] or 0) for row in cur.fetchall()}
+
+                    # 4.3 逐条重算并写回 stock_now（同时更新 qty 和 s_qty）
                     cur.execute("SELECT model FROM stock_now")
                     models = [r[0] for r in cur.fetchall() if r[0]]
                     total = len(models)
 
                     for idx, m in enumerate(models, 1):
                         new_qty = in_dict.get(m, 0) - sale_dict.get(m, 0)
+                        # 和界面端完全一致的计算公式：实际库存 = 账面库存 + 待出库 - 上样占用
+                        wait_out = wait_out_dict.get(m, 0)
+                        booth_use = booth_dict.get(m, 0)
+                        new_s_qty = new_qty + wait_out - booth_use
+
                         cur.execute(
-                            "UPDATE stock_now SET qty=%s WHERE model=%s",
-                            (new_qty, m)
+                            "UPDATE stock_now SET qty=%s, s_qty=%s WHERE model=%s",
+                            (new_qty, new_s_qty, m)
                         )
                         # 每 20 条刷新一次进度，避免 UI 更新过频
                         if idx % 20 == 0 or idx == total:
@@ -9314,6 +9728,8 @@ def main(page: ft.Page):
             ft.ListTile(title=ft.Text("入库记录查询"), leading=ft.Icon(ft.Icons.HISTORY), on_click=lambda e: show_inbound_records()),
             ft.ListTile(title=ft.Text("销售订单查询"), leading=ft.Icon(ft.Icons.SEARCH), on_click=lambda e: show_sale_orders()),
             ft.ListTile(title=ft.Text("展台样机"), leading=ft.Icon(ft.Icons.DISPLAY_SETTINGS), on_click=lambda e: show_booth()),
+            ft.ListTile(title=ft.Text("支付管理"), leading=ft.Icon(ft.Icons.PAYMENT),on_click=lambda e: show_payment()),
+            ft.ListTile(title=ft.Text("位置查询"), leading=ft.Icon(ft.Icons.NOT_LISTED_LOCATION_OUTLINED),on_click=lambda e: show_location()),
             ft.ListTile(title=ft.Text("用户管理"), leading=ft.Icon(ft.Icons.SUPERVISOR_ACCOUNT), on_click=lambda e: show_user_manager()) if current_user and current_user["role"] == "超级管理员" else ft.Container()
         ])
         main_content.controls.append(menu_items)
@@ -11813,12 +12229,559 @@ def main(page: ft.Page):
             ], scroll=ft.ScrollMode.AUTO))
         load_booth()
 
+    # ---------------------------- 支付管理 ----------------------------
+    def show_payment():
+        main_content.controls.clear()
+        w1 = get_field_width(page, ratio=2, subtract=60)
+        start_date = ft.TextField(label="起始日期", width=w1)
+        end_date = ft.TextField(label="结束日期", width=w1)
+        order_no = ft.TextField(label="订单号", width=w1)
+        cust_name = ft.TextField(label="客户", width=w1)
+        unpaid_filter = ft.Checkbox(label="未付订单", value=True)
+        diff_filter = ft.Checkbox(label="存在差异", value=False)
+        query_btn = ft.Button("查询", icon=ft.Icons.SEARCH)
+        orders_list = ft.Column(spacing=5)
+
+        # ---------- 工具函数 ----------
+        def parse_payment(pm):
+            """解析 payment_method 字段，返回 {支付方式: 金额}"""
+            if not pm:
+                return {}
+            if isinstance(pm, dict):
+                return pm
+            try:
+                data = json.loads(pm)
+                if isinstance(data, dict):
+                    result = {}
+                    for k, v in data.items():
+                        try:
+                            result[str(k)] = float(v)
+                        except (ValueError, TypeError):
+                            result[str(k)] = 0.0
+                    return result
+            except (ValueError, TypeError):
+                pass
+            return {}
+
+        def format_payment(pm_dict):
+            if not pm_dict:
+                return "（无）"
+            return ", ".join(f"{k}: {v:.2f}" for k, v in pm_dict.items())
+
+        def fmt_date(val):
+            if hasattr(val, "strftime"):
+                return val.strftime("%Y-%m-%d")
+            return str(val or "")
+
+        # ---------- 修改支付方式对话框 ----------
+        def open_edit_payment_dialog(order_no_val, cust_name_val, payment_method_val, sale_total_val):
+            PAYMENT_METHODS = ["云闪付", "微信", "支付宝", "现金", "刷卡", "未付"]
+
+            current = parse_payment(payment_method_val)
+            payment_rows = ft.Column(spacing=5)
+            total_text = ft.Text("", size=13)
+
+            def calc_total():
+                s = 0.0
+                for row_wrap in payment_rows.controls:
+                    try:
+                        s += float((row_wrap.controls[1].value or "0").strip() or 0)
+                    except (ValueError, TypeError):
+                        pass
+                return s
+
+            def update_total_text():
+                s = calc_total()
+                diff = sale_total_val - s
+                if abs(diff) < 0.01:
+                    total_text.value = f"支付合计: {s:.2f} / 订单总额: {sale_total_val:.2f}  ✓"
+                    total_text.color = ft.Colors.GREEN
+                else:
+                    total_text.value = f"支付合计: {s:.2f} / 订单总额: {sale_total_val:.2f}  (差异: {diff:+.2f})"
+                    total_text.color = ft.Colors.RED
+                page.update()
+
+            def add_row(name="", amount=""):
+                name_input = ft.Dropdown(
+                    label="方式",
+                    value=name if name in PAYMENT_METHODS else None,
+                    width=90,
+                    text_size=12,
+                    options=[ft.dropdown.Option(m) for m in PAYMENT_METHODS],
+                )
+                amount_input = ft.TextField(
+                    label="金额", value=str(amount) if amount != "" else "",
+                    width=90,
+                    text_size=12,
+                    on_change=lambda e: update_total_text(),
+                )
+
+                row_wrap = ft.Row([name_input, amount_input], spacing=5)
+
+                def remove_row(e):
+                    if row_wrap in payment_rows.controls:
+                        payment_rows.controls.remove(row_wrap)
+                        update_total_text()
+
+                row_wrap.controls.append(
+                    ft.IconButton(
+                        icon=ft.Icons.DELETE,
+                        icon_color=ft.Colors.RED,
+                        tooltip="删除",
+                        on_click=remove_row,
+                    )
+                )
+                payment_rows.controls.append(row_wrap)
+                update_total_text()
+
+            if current:
+                for k, v in current.items():
+                    add_row(k, f"{v:.2f}")
+            else:
+                add_row("", "")
+
+            def confirm(e):
+                result = {}
+                for row_wrap in payment_rows.controls:
+                    name_val = (row_wrap.controls[0].value or "").strip()
+                    amount_str = (row_wrap.controls[1].value or "").strip()
+                    if not name_val:
+                        continue
+                    try:
+                        amt = float(amount_str or 0)
+                    except ValueError:
+                        page.show_dialog(ft.AlertDialog(
+                            modal=True,
+                            title=ft.Text("输入错误"),
+                            content=ft.Text(f"支付方式「{name_val}」的金额无效"),
+                            actions=[ft.TextButton("确定", on_click=lambda e2: page.pop_dialog())],
+                        ))
+                        page.update()
+                        return
+                    result[name_val] = round(result.get(name_val, 0.0) + amt, 2)
+
+                if not result:
+                    page.show_dialog(ft.AlertDialog(
+                        modal=True,
+                        title=ft.Text("提示"),
+                        content=ft.Text("至少需要一种支付方式"),
+                        actions=[ft.TextButton("确定", on_click=lambda e2: page.pop_dialog())],
+                    ))
+                    page.update()
+                    return
+
+                pm_str = json.dumps(result, ensure_ascii=False)
+
+                async def save():
+                    conn = get_db_conn()
+                    if not conn:
+                        await show_alert_async(page, "错误", "数据库连接失败")
+                        return
+                    cur = conn.cursor()
+                    try:
+                        cur.execute(
+                            "UPDATE sale_main SET payment_method=%s WHERE order_no=%s",
+                            (pm_str, order_no_val),
+                        )
+                        conn.commit()
+                    except Exception as ex:
+                        conn.rollback()
+                        await show_alert_async(page, "保存失败", f"更新异常：{ex}")
+                        conn.close()
+                        return
+                    finally:
+                        conn.close()
+                    page.pop_dialog()
+                    await show_alert_async(page, "操作成功", "支付方式已更新")
+                    page.run_task(do_query)
+
+                page.pop_dialog()
+                page.run_task(save)
+
+            edit_dlg = ft.AlertDialog(
+                modal=True,
+                title=ft.Text(f"修改支付方式 - {order_no_val}"),
+                content=ft.Container(
+                    content=ft.Column(
+                        [
+                            ft.Text(f"客户: {cust_name_val or '无'}", size=13, color=ft.Colors.GREY),
+                            ft.Text(f"订单总额: {sale_total_val:.2f}", size=13, color=ft.Colors.GREY),
+                            ft.Divider(),
+                            payment_rows,
+                            ft.TextButton("+ 添加支付方式", on_click=lambda e: add_row("", "")),
+                            ft.Divider(),
+                            total_text,
+                        ],
+                        spacing=8,
+                        scroll=ft.ScrollMode.AUTO,
+                    ),
+                    width=600,
+                    height=400,
+                ),
+                actions=[
+                    ft.TextButton("取消", on_click=lambda e: page.pop_dialog()),
+                    ft.Button(
+                        "保存",
+                        bgcolor=ft.Colors.BLUE,
+                        color=ft.Colors.WHITE,
+                        on_click=confirm,
+                    ),
+                ],
+            )
+            page.show_dialog(edit_dlg)
+            page.update()
+
+        # ---------- 查询 ----------
+        async def do_query(e=None):
+            orders_list.controls.clear()
+
+            conn = get_db_conn()
+            if not conn:
+                await show_alert_async(page, "错误", "数据库连接失败")
+                return
+
+            cur = conn.cursor()
+            try:
+                sql = """
+                    SELECT order_no, cust_name, order_date, payment_method
+                    FROM sale_main
+                    WHERE 1=1
+                """
+                params = []
+
+                if start_date.value:
+                    sql += " AND order_date >= %s"
+                    params.append(start_date.value.strip())
+                if end_date.value:
+                    sql += " AND order_date <= %s"
+                    params.append(end_date.value.strip())
+                if order_no.value:
+                    sql += " AND order_no LIKE %s"
+                    params.append(f"%{order_no.value.strip()}%")
+                if cust_name.value:
+                    sql += " AND cust_name LIKE %s"
+                    params.append(f"%{cust_name.value.strip()}%")
+                if unpaid_filter.value:
+                    sql += " AND payment_method LIKE %s"
+                    params.append("%未付%")
+
+                sql += " ORDER BY order_date DESC, order_no DESC"
+                cur.execute(sql, params)
+                rows = cur.fetchall()
+
+                # 一次性统计 sale_items.total 之和
+                order_nos = [r[0] for r in rows]
+                sale_totals = {}
+                if order_nos:
+                    placeholders = ",".join(["%s"] * len(order_nos))
+                    cur.execute(
+                        f"SELECT order_no, SUM(COALESCE(total, 0)) "
+                        f"FROM sale_items WHERE order_no IN ({placeholders}) GROUP BY order_no",
+                        order_nos,
+                    )
+                    for r_t in cur.fetchall():
+                        sale_totals[r_t[0]] = float(r_t[1] or 0)
+            except Exception as ex:
+                conn.close()
+                await show_alert_async(page, "查询失败", f"查询异常：{ex}")
+                return
+            finally:
+                conn.close()
+
+            if not rows:
+                orders_list.controls.append(ft.Text("未找到符合条件的订单", color=ft.Colors.GREY))
+                page.update()
+                return
+
+            # 组装数据 + 差异过滤
+            filtered = []
+            for r in rows:
+                order_no_val, cust_name_val, order_date_val, pm_val = r
+                pm_dict = parse_payment(pm_val)
+                pm_sum = sum(pm_dict.values())
+                sale_sum = sale_totals.get(order_no_val, 0.0)
+                has_diff = abs(pm_sum - sale_sum) > 0.01
+                if diff_filter.value and not has_diff:
+                    continue
+                filtered.append({
+                    "order_no": order_no_val,
+                    "cust_name": cust_name_val,
+                    "order_date": fmt_date(order_date_val),
+                    "payment_method": pm_val,
+                    "pm_dict": pm_dict,
+                    "pm_sum": pm_sum,
+                    "sale_sum": sale_sum,
+                    "has_diff": has_diff,
+                })
+
+            if not filtered:
+                orders_list.controls.append(ft.Text("未找到符合条件的订单", color=ft.Colors.GREY))
+                page.update()
+                return
+
+            # 逐条卡片
+            for order in filtered:
+                pm_dict = order["pm_dict"]
+                pm_sum = order["pm_sum"]
+                sale_sum = order["sale_sum"]
+                has_diff = order["has_diff"]
+
+                payment_str = format_payment(pm_dict)
+
+                if has_diff:
+                    diff_val = sale_sum - pm_sum
+                    status_text = ft.Text(
+                        f"⚠ 差异 {diff_val:+.2f}  (支付 {pm_sum:.2f} / 订单 {sale_sum:.2f})",
+                        size=12,
+                        color=ft.Colors.RED,
+                    )
+                else:
+                    status_text = ft.Text(
+                        f"✓ 支付 {pm_sum:.2f} / 订单 {sale_sum:.2f}",
+                        size=12,
+                        color=ft.Colors.GREEN,
+                    )
+
+                card = ft.Card(
+                    content=ft.Container(
+                        padding=10,
+                        content=ft.Column(
+                            [
+                                ft.Row(
+                                    [
+                                        ft.Text(f"客户: {order['cust_name'] or '无'}", weight=ft.FontWeight.BOLD),
+                                        ft.Text(f"订单号: {order['order_no']}", size=12, color=ft.Colors.GREY),
+                                    ],
+                                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                ),
+                                ft.Text(f"订单日期: {order['order_date']}", size=12, color=ft.Colors.GREY),
+                                ft.Text(f"支付方式: {payment_str}", size=13),
+                                status_text,
+                                ft.Row(
+                                    [
+                                        ft.TextButton(
+                                            "修改支付方式",
+                                            icon=ft.Icons.EDIT,
+                                            on_click=lambda e, o=order: open_edit_payment_dialog(
+                                                o["order_no"], o["cust_name"],
+                                                o["payment_method"], o["sale_sum"],
+                                            ),
+                                        ),
+                                    ],
+                                    alignment=ft.MainAxisAlignment.END,
+                                ),
+                            ],
+                            spacing=5,
+                        ),
+                    ),
+                    elevation=1,
+                )
+
+                # 整卡可点击 = 修改
+                orders_list.controls.append(
+                    ft.GestureDetector(
+                        mouse_cursor=ft.MouseCursor.CLICK,
+                        on_tap=lambda e, o=order: open_edit_payment_dialog(
+                            o["order_no"], o["cust_name"],
+                            o["payment_method"], o["sale_sum"],
+                        ),
+                        content=card,
+                    )
+                )
+
+            page.update()
+
+        query_btn.on_click = do_query
+
+        # ---------- 布局 ----------
+        main_content.controls.extend([
+            ft.Row([start_date, end_date], spacing=10),
+            ft.Row([order_no, cust_name], spacing=10),
+            ft.Row([unpaid_filter, diff_filter, query_btn], spacing=10),
+            ft.Divider(),
+            orders_list,
+        ])
+        page.update()
+
+        page.run_task(do_query)
+
+    # ---------------------------- 位置查询 ----------------------------
+    def show_location():
+        main_content.controls.clear()
+
+        AMAP_KEY = "95cbd18f1d881f3da4f4b93bc02da6e0"
+        AMAP_SECURITY_CODE = "b12b6b13dd4a448e896fa16fab9c6d9"
+        DEFAULT_CENTER = [109.20210590, 28.15363433]
+        REFRESH_INTERVAL = 1
+        stop_refresh = [False]
+
+        amap_html = f'''
+    <!DOCTYPE html>
+    <html lang="zh-CN">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+        <style>
+            * {{ margin:0; padding:0; box-sizing: border-box; }}
+            html,body,#container {{ width:100%; height:100%; overflow: hidden; }}
+            .info-title {{ font-weight:bold; font-size:14px; color:#333; }}
+        </style>
+        <script>
+            window._AMapSecurityConfig = {{ securityJsCode: "{AMAP_SECURITY_CODE}" }};
+        </script>
+        <script src="https://webapi.amap.com/maps?v=2.0&key={AMAP_KEY}"></script>
+    </head>
+    <body>
+    <div id="container"></div>
+    <script>
+        var map = new AMap.Map('container', {{
+            zoom: 12,
+            center: {DEFAULT_CENTER},
+            resizeEnable: true
+        }});
+        var driverMarkers = {{}};
+
+        function updateDrivers(driverList) {{
+            var currentNames = new Set();
+            driverList.forEach(function(driver) {{
+                var name = driver.name;
+                currentNames.add(name);
+                var position = [driver.lng, driver.lat];
+
+                if (driverMarkers[name]) {{
+                    driverMarkers[name].setPosition(position);
+                    driverMarkers[name]._info.setContent('<div class="info-title">' + name + '</div>');
+                }} else {{
+                    var marker = new AMap.Marker({{
+                        position: position,
+                        title: name,
+                        map: map
+                    }});
+                    var infoWindow = new AMap.InfoWindow({{
+                        content: '<div class="info-title">' + name + '</div>',
+                        offset: new AMap.Pixel(0, -30)
+                    }});
+                    marker.on('click', function() {{
+                        infoWindow.open(map, marker.getPosition());
+                    }});
+                    marker._info = infoWindow;
+                    driverMarkers[name] = marker;
+                }}
+            }});
+
+            for (var name in driverMarkers) {{
+                if (!currentNames.has(name)) {{
+                    map.remove(driverMarkers[name]);
+                    delete driverMarkers[name];
+                }}
+            }}
+            if (driverList.length > 0) {{
+                map.setFitView(Object.values(driverMarkers));
+            }}
+        }}
+
+        // 监听URL锚点变化，接收Python传递的数据
+        window.addEventListener('hashchange', function() {{
+            var hash = window.location.hash.slice(1);
+            if (!hash) return;
+            try {{
+                var driverList = JSON.parse(decodeURIComponent(hash));
+                updateDrivers(driverList);
+            }} catch(e) {{
+                console.error('数据解析失败', e);
+            }}
+        }});
+    </script>
+    </body>
+    </html>
+        '''
+
+        # 基础页面URL
+        base_url = f"data:text/html;charset=utf-8,{amap_html}"
+
+        map_webview = WebView(
+            url=base_url,
+            expand=True,
+        )
+
+        def go_back(e):
+            stop_refresh[0] = True
+            main_content.controls.clear()
+            page.update()
+
+        def refresh_location_loop():
+            while not stop_refresh[0]:
+                try:
+                    # 控件未挂载到页面则跳过，等待渲染完成
+                    if not map_webview.page:
+                        time.sleep(REFRESH_INTERVAL)
+                        continue
+
+                    conn = get_db_conn()
+                    if not conn:
+                        time.sleep(REFRESH_INTERVAL)
+                        continue
+
+                    cur = conn.cursor()
+                    cur.execute("SELECT real_name, lat, lng FROM users WHERE role='配送员'")
+                    rows = cur.fetchall()
+                    conn.close()
+
+                    drivers = []
+                    for row in rows:
+                        real_name, lat, lng = row
+                        if lat is None or lng is None:
+                            continue
+                        try:
+                            drivers.append({
+                                "name": real_name or "配送员",
+                                "lat": float(lat),
+                                "lng": float(lng)
+                            })
+                        except (ValueError, TypeError):
+                            continue
+
+                    # 通过锚点传递数据，不刷新页面
+                    drivers_json = json.dumps(drivers, ensure_ascii=False)
+                    encoded_data = urllib.parse.quote(drivers_json)
+                    map_webview.url = f"{base_url}#{encoded_data}"
+
+                except Exception as e:
+                    print(f"位置刷新异常: {str(e)}")
+
+                time.sleep(REFRESH_INTERVAL)
+
+        main_content.controls.append(
+            ft.Column(
+                [
+                    ft.Row(
+                        [
+                            ft.IconButton(ft.Icons.ARROW_BACK, on_click=go_back),
+                            ft.Text("配送员实时位置", size=18, weight=ft.FontWeight.BOLD),
+                        ],
+                        spacing=8,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    map_webview,
+                ],
+                spacing=0,
+                expand=True,
+            )
+        )
+
+        # 先渲染页面，确保控件挂载完成
+        page.update()
+        # 页面渲染完成后再启动后台线程
+        threading.Thread(target=refresh_location_loop, daemon=True).start()
+
     # ---------------------------- 用户管理 ----------------------------
     def show_user_manager():
         if current_user and current_user.get("role") != "超级管理员":
-            show_alert(page,"提示", "仅超级管理员可访问")
+            show_alert(page, "提示", "仅超级管理员可访问")
             return
         main_content.controls.clear()
+
+        # ========== 修改1：移除表格固定width，让表格宽度由内容决定 ==========
         user_table = ft.DataTable(
             columns=[
                 ft.DataColumn(ft.Text("ID")),
@@ -11829,14 +12792,15 @@ def main(page: ft.Page):
                 ft.DataColumn(ft.Text("权限")),
             ],
             rows=[],
-            width=get_window_width(page) - 20,
+            column_spacing=20,
+            horizontal_margin=10,
         )
 
         def load_users():
             user_table.rows.clear()
             conn = get_db_conn()
             if not conn:
-                show_alert(page,"错误", "数据库连接失败")
+                show_alert(page, "错误", "数据库连接失败")
                 return
             cur = conn.cursor()
             cur.execute("SELECT id, username, real_name, role, expire_date, permissions FROM users ORDER BY id")
@@ -11889,7 +12853,7 @@ def main(page: ft.Page):
                 role = role_dropdown.value
                 day_str = day_field.value.strip()
                 if not uname or not pwd:
-                    show_alert(page,"提示", "用户名和密码不能为空")
+                    show_alert(page, "提示", "用户名和密码不能为空")
                     return
                 expire_date = None
                 if day_str.isdigit() and int(day_str) > 0:
@@ -11897,13 +12861,13 @@ def main(page: ft.Page):
                 elif day_str == "" or day_str == "0":
                     expire_date = None
                 else:
-                    show_alert(page,"错误", "有效期请输入数字（0或留空为永久）")
+                    show_alert(page, "错误", "有效期请输入数字（0或留空为永久）")
                     return
                 selected = [p for p, cb in perm_checkboxes.items() if cb.value]
                 perm_str = ",".join(selected)
                 conn = get_db_conn()
                 if not conn:
-                    show_alert(page,"错误", "数据库连接失败")
+                    show_alert(page, "错误", "数据库连接失败")
                     return
                 cur = conn.cursor()
                 try:
@@ -11912,13 +12876,13 @@ def main(page: ft.Page):
                         (uname, md5_pwd(pwd), real, role, perm_str, expire_date)
                     )
                     conn.commit()
-                    show_alert(page,"成功", f"用户 {uname} 添加成功")
+                    show_alert(page, "成功", f"用户 {uname} 添加成功")
                     add_dlg.open = False
                     safe_remove_dialog(page, add_dlg)
                     load_users()
                 except Exception as ex:
                     conn.rollback()
-                    show_alert(page,"错误", f"添加失败: {str(ex)}")
+                    show_alert(page, "错误", f"添加失败: {str(ex)}")
                 finally:
                     conn.close()
 
@@ -11940,7 +12904,8 @@ def main(page: ft.Page):
                 ),
                 actions=[
                     ft.TextButton("保存", on_click=save_user),
-                    ft.TextButton("取消", on_click=lambda e: (setattr(add_dlg, 'open', False), safe_remove_dialog(page, add_dlg))),
+                    ft.TextButton("取消", on_click=lambda e: (
+                    setattr(add_dlg, 'open', False), safe_remove_dialog(page, add_dlg))),
                 ],
             )
             page.overlay.append(add_dlg)
@@ -11949,27 +12914,29 @@ def main(page: ft.Page):
 
         def edit_user_dialog():
             if not user_table.rows:
-                show_alert(page,"提示", "没有用户可编辑")
+                show_alert(page, "提示", "没有用户可编辑")
                 return
+
             def do_edit(e):
                 uid_str = id_field.value.strip()
                 if not uid_str.isdigit():
-                    show_alert(page,"错误", "请输入有效ID")
+                    show_alert(page, "错误", "请输入有效ID")
                     return
                 uid = int(uid_str)
                 conn = get_db_conn()
                 if not conn:
-                    show_alert(page,"错误", "数据库连接失败")
+                    show_alert(page, "错误", "数据库连接失败")
                     return
                 cur = conn.cursor(dictionary=True)
-                cur.execute("SELECT id, username, real_name, role, permissions, expire_date FROM users WHERE id=%s", (uid,))
+                cur.execute("SELECT id, username, real_name, role, permissions, expire_date FROM users WHERE id=%s",
+                            (uid,))
                 user = cur.fetchone()
                 conn.close()
                 if not user:
-                    show_alert(page,"错误", f"未找到ID {uid}")
+                    show_alert(page, "错误", f"未找到ID {uid}")
                     return
                 if user["role"] == "超级管理员":
-                    show_alert(page,"提示", "超级管理员不可编辑")
+                    show_alert(page, "提示", "超级管理员不可编辑")
                     return
                 real_field = ft.TextField(label="真实姓名", value=user["real_name"] or "", width=250)
                 role_drop = ft.Dropdown(
@@ -12005,13 +12972,13 @@ def main(page: ft.Page):
                     elif day_str == "" or day_str == "0":
                         new_expire = None
                     elif day_str:
-                        show_alert(page,"错误", "有效期请输入数字（0或留空为永久）")
+                        show_alert(page, "错误", "有效期请输入数字（0或留空为永久）")
                         return
                     selected = [p for p, cb in perm_checkboxes.items() if cb.value]
                     perm_str = ",".join(selected)
                     conn = get_db_conn()
                     if not conn:
-                        show_alert(page,"错误", "数据库连接失败")
+                        show_alert(page, "错误", "数据库连接失败")
                         return
                     cur = conn.cursor()
                     try:
@@ -12026,13 +12993,13 @@ def main(page: ft.Page):
                                 (new_real, new_role, perm_str, new_expire, uid)
                             )
                         conn.commit()
-                        show_alert(page,"成功", "用户信息已更新")
+                        show_alert(page, "成功", "用户信息已更新")
                         edit_dlg.open = False
                         safe_remove_dialog(page, edit_dlg)
                         load_users()
                     except Exception as ex:
                         conn.rollback()
-                        show_alert(page,"错误", f"更新失败: {str(ex)}")
+                        show_alert(page, "错误", f"更新失败: {str(ex)}")
                     finally:
                         conn.close()
 
@@ -12054,7 +13021,8 @@ def main(page: ft.Page):
                     ),
                     actions=[
                         ft.TextButton("保存", on_click=save_edit),
-                        ft.TextButton("取消", on_click=lambda e: (setattr(edit_dlg, 'open', False), safe_remove_dialog(page, edit_dlg))),
+                        ft.TextButton("取消", on_click=lambda e: (
+                        setattr(edit_dlg, 'open', False), safe_remove_dialog(page, edit_dlg))),
                     ],
                 )
                 page.overlay.append(edit_dlg)
@@ -12067,7 +13035,8 @@ def main(page: ft.Page):
                 content=id_field,
                 actions=[
                     ft.TextButton("确定", on_click=do_edit),
-                    ft.TextButton("取消", on_click=lambda e: (setattr(select_dlg, 'open', False), safe_remove_dialog(page, select_dlg))),
+                    ft.TextButton("取消", on_click=lambda e: (
+                    setattr(select_dlg, 'open', False), safe_remove_dialog(page, select_dlg))),
                 ],
             )
             page.overlay.append(select_dlg)
@@ -12076,27 +13045,28 @@ def main(page: ft.Page):
 
         def delete_user():
             if not user_table.rows:
-                show_alert(page,"提示", "没有用户可删除")
+                show_alert(page, "提示", "没有用户可删除")
                 return
+
             def do_delete(e):
                 uid_str = id_field.value.strip()
                 if not uid_str.isdigit():
-                    show_alert(page,"错误", "请输入有效ID")
+                    show_alert(page, "错误", "请输入有效ID")
                     return
                 uid = int(uid_str)
                 conn = get_db_conn()
                 if not conn:
-                    show_alert(page,"错误", "数据库连接失败")
+                    show_alert(page, "错误", "数据库连接失败")
                     return
                 cur = conn.cursor()
                 cur.execute("SELECT role FROM users WHERE id=%s", (uid,))
                 row = cur.fetchone()
                 if not row:
-                    show_alert(page,"错误", "用户不存在")
+                    show_alert(page, "错误", "用户不存在")
                     conn.close()
                     return
                 if row[0] == "超级管理员":
-                    show_alert(page,"提示", "无法删除超级管理员")
+                    show_alert(page, "提示", "无法删除超级管理员")
                     conn.close()
                     return
 
@@ -12104,7 +13074,7 @@ def main(page: ft.Page):
                     try:
                         cur.execute("DELETE FROM users WHERE id=%s", (uid,))
                         conn.commit()
-                        show_alert(page,"成功", "用户已删除")
+                        show_alert(page, "成功", "用户已删除")
                         confirm_dlg.open = False
                         safe_remove_dialog(page, confirm_dlg)
                         dlg.open = False
@@ -12112,7 +13082,7 @@ def main(page: ft.Page):
                         load_users()
                     except Exception as ex:
                         conn.rollback()
-                        show_alert(page,"错误", f"删除失败: {str(ex)}")
+                        show_alert(page, "错误", f"删除失败: {str(ex)}")
                     finally:
                         conn.close()
 
@@ -12121,7 +13091,8 @@ def main(page: ft.Page):
                     content=ft.Text(f"确定要删除ID {uid} 吗？此操作不可恢复！"),
                     actions=[
                         ft.TextButton("确定", on_click=confirm),
-                        ft.TextButton("取消", on_click=lambda e: (setattr(confirm_dlg, 'open', False), safe_remove_dialog(page, confirm_dlg))),
+                        ft.TextButton("取消", on_click=lambda e: (
+                        setattr(confirm_dlg, 'open', False), safe_remove_dialog(page, confirm_dlg))),
                     ],
                 )
                 page.overlay.append(confirm_dlg)
@@ -12134,7 +13105,8 @@ def main(page: ft.Page):
                 content=id_field,
                 actions=[
                     ft.TextButton("确定", on_click=do_delete),
-                    ft.TextButton("取消", on_click=lambda e: (setattr(dlg, 'open', False), safe_remove_dialog(page, dlg))),
+                    ft.TextButton("取消",
+                                  on_click=lambda e: (setattr(dlg, 'open', False), safe_remove_dialog(page, dlg))),
                 ],
             )
             page.overlay.append(dlg)
@@ -12143,25 +13115,40 @@ def main(page: ft.Page):
 
         btn_row = ft.Row(
             [
-                ft.Button("新增用户", on_click=lambda e: add_user_dialog(), bgcolor=ft.Colors.GREEN, color=ft.Colors.WHITE),
-                ft.Button("编辑用户", on_click=lambda e: edit_user_dialog(), bgcolor=ft.Colors.BLUE, color=ft.Colors.WHITE),
+                ft.Button("新增用户", on_click=lambda e: add_user_dialog(), bgcolor=ft.Colors.GREEN,
+                          color=ft.Colors.WHITE),
+                ft.Button("编辑用户", on_click=lambda e: edit_user_dialog(), bgcolor=ft.Colors.BLUE,
+                          color=ft.Colors.WHITE),
                 ft.Button("删除用户", on_click=lambda e: delete_user(), bgcolor=ft.Colors.RED, color=ft.Colors.WHITE),
                 ft.IconButton(ft.Icons.REFRESH, on_click=lambda e: load_users(), tooltip="刷新"),
             ],
             spacing=10,
             wrap=True,
         )
+
+        # ========== 修改2：新增横向滚动容器，嵌套纵向滚动，实现双向滚动 ==========
         main_content.controls.append(
             ft.Column(
                 [
                     ft.Text("用户管理（超级管理员）", size=20, weight=ft.FontWeight.BOLD),
                     btn_row,
                     ft.Container(
-                        content=ft.Column([user_table], scroll=ft.ScrollMode.AUTO),
+                        content=ft.Column(
+                            [
+                                # 内层：横向滚动容器，包裹表格
+                                ft.Row(
+                                    [user_table],
+                                    scroll=ft.ScrollMode.AUTO,
+                                    # show_scrollbar=True,  # 可选：滚动条常驻显示
+                                )
+                            ],
+                            scroll=ft.ScrollMode.AUTO,  # 外层：纵向滚动
+                        ),
                         expand=True,
                     ),
                 ],
                 spacing=10,
+                expand=True,
             )
         )
         load_users()
