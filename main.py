@@ -6280,12 +6280,11 @@ def main(page: ft.Page):
                 # 可编辑字段（含原有的数量、门店折扣、商品备注）
                 qty_input = ft.TextField(
                     label="数量", value="1", width=90,  # 数量默认为 1
-                    text_align=ft.TextAlign.CENTER,
                 )
-                price_input = ft.TextField(label="价格", value=ctx["price"].value, width=140)
-                old_discount_input = ft.TextField(label="旧机补贴", value=ctx["old_discount"].value, width=140)
+                price_input = ft.TextField(label="价格", value=ctx["price"].value, width=135)
+                old_discount_input = ft.TextField(label="旧机补贴", value=ctx["old_discount"].value, width=135)
                 union_subsidy_input = ft.TextField(label="工会(%)", value=ctx["union_subsidy"].value, width=90)
-                store_discount_input = ft.TextField(label="门店折扣", value=ctx["store_discount"].value, width=140)
+                store_discount_input = ft.TextField(label="门店折扣", value=ctx["store_discount"].value, width=135)
                 gov_subsidy_input = ft.TextField(label="国补(%)", value=ctx["gov_subsidy"].value, width=90)
                 sale_remark_input = ft.TextField(
                     label="商品备注", value=ctx["sale_remark"].value or "",
