@@ -2,6 +2,7 @@ flet==0.86.2
 flet-camera==0.86.2
 flet-flashlight==0.86.2
 flet-geolocator==0.86.2
+flet-webview
 mysql-connector-python==8.3.0
 Pillow==12.2.0
 requests==2.32.3
